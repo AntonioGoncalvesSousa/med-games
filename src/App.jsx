@@ -563,6 +563,12 @@ export default function App() {
           .map((value) => value.trim())
           .filter(Boolean)
       ));
+      const answerFields = answerRecords.map((answer, index) => ({
+        position: answer.position,
+        label: `${index + 1}.`,
+        answer: acceptedAnswers[index]?.[0] ?? '',
+        acceptedAnswers: acceptedAnswers[index] ?? [],
+      }));
 
       if (!acceptedAnswers.length || acceptedAnswers.some((answers) => !answers.length)) {
         throw new Error('Este questionário tem perguntas sem respostas válidas cadastradas.');
@@ -585,6 +591,21 @@ export default function App() {
         };
       }
 
+      if (type === 'image_identification') {
+        return {
+          id: question.id,
+          image: question.image_path,
+          imageAlt: question.image_alt,
+          question: question.prompt,
+          prompt: question.prompt,
+          type,
+          answers: answerFields,
+          answer: answerFields[0]?.answer ?? '',
+          acceptedAnswers: answerFields[0]?.acceptedAnswers ?? [],
+          isCreatedQuiz: true,
+        };
+      }
+
       return {
         id: question.id,
         image: question.image_path,
@@ -593,15 +614,8 @@ export default function App() {
         prompt: question.prompt,
         type,
         isCreatedQuiz: true,
-        ...(type === 'image_identification'
-          ? {
-              answer: acceptedAnswers[0]?.[0] ?? '',
-              acceptedAnswers: acceptedAnswers[0] ?? [],
-            }
-          : {
-              answer: acceptedAnswers[0]?.[0] ?? '',
-              acceptedAnswers: acceptedAnswers[0] ?? [],
-            }),
+        answer: acceptedAnswers[0]?.[0] ?? '',
+        acceptedAnswers: acceptedAnswers[0] ?? [],
       };
     });
     const createdQuizGame = {

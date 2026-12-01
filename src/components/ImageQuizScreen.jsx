@@ -27,8 +27,15 @@ export default function ImageQuizScreen({ game, onBack, onFinish }) {
   const [resultSummary, setResultSummary] = useState({ correct: 0, incorrect: 0, shownAnswers: 0 });
 
   const current = game?.customQuiz?.[currentIndex];
-  const isMultiAnswerQuestion = current?.type === 'multiple';
+  const isImageIdentificationQuestion = current?.type === 'image_identification'
+    && Array.isArray(current.answers);
+  const isMultiAnswerQuestion = current?.type === 'multiple' || isImageIdentificationQuestion;
   const isMultipleChoiceQuestion = current?.type === 'multiple_choice';
+  const totalAnswerCount = game?.customQuiz?.reduce((total, question) => {
+    const hasMultipleFields = question.type === 'multiple'
+      || (question.type === 'image_identification' && Array.isArray(question.answers));
+    return total + (hasMultipleFields ? Math.max(question.answers.length, 1) : 1);
+  }, 0) ?? 0;
   const multipleChoiceAnswers = isMultipleChoiceQuestion
     ? (current.acceptedAnswers?.length ? current.acceptedAnswers : [current.answer]).filter(Boolean)
     : [];
@@ -97,7 +104,7 @@ export default function ImageQuizScreen({ game, onBack, onFinish }) {
       const expectedFields = current.answers.length;
       const values = Array.from({ length: expectedFields }, (_, index) => (multiInputs[index + 1] || '').trim());
       if (values.some((value) => !value)) {
-        setAnswerError(`Preencha as ${expectedFields} estruturas antes de continuar.`);
+        setAnswerError(`Preencha os ${expectedFields} campos de resposta antes de continuar.`);
         return;
       }
 
@@ -111,13 +118,15 @@ export default function ImageQuizScreen({ game, onBack, onFinish }) {
       });
 
       const isCorrect = Object.values(nextStatus).every((status) => status === 'correct');
+      const correctCount = Object.values(nextStatus).filter((status) => status === 'correct').length;
+      const incorrectCount = Object.values(nextStatus).filter((status) => status === 'incorrect').length;
       setMultiStatus(nextStatus);
       setAnswerError('');
       setFeedback(isCorrect ? 'correct' : 'incorrect');
       setResultSummary((previous) => ({
         ...previous,
-        correct: previous.correct + (isCorrect ? 1 : 0),
-        incorrect: previous.incorrect + (isCorrect ? 0 : 1),
+        correct: previous.correct + correctCount,
+        incorrect: previous.incorrect + incorrectCount,
       }));
       return;
     }
@@ -166,10 +175,15 @@ export default function ImageQuizScreen({ game, onBack, onFinish }) {
   const revealAnswer = () => {
     if (feedback) return;
     setAnswerError('');
+    if (isMultiAnswerQuestion) {
+      setMultiStatus(Object.fromEntries(
+        current.answers.map((_, index) => [index + 1, 'revealed'])
+      ));
+    }
     setFeedback('revealed');
     setResultSummary((previous) => ({
       ...previous,
-      shownAnswers: previous.shownAnswers + 1,
+      shownAnswers: previous.shownAnswers + (isMultiAnswerQuestion ? current.answers.length : 1),
     }));
   };
 
@@ -189,12 +203,14 @@ export default function ImageQuizScreen({ game, onBack, onFinish }) {
       correct: resultSummary.correct,
       incorrect: resultSummary.incorrect,
       shownAnswers: resultSummary.shownAnswers,
-      total: game.customQuiz.length,
+      total: totalAnswerCount,
     };
 
     onFinish({
       ...finalSummary,
-      percentage: Math.round((finalSummary.correct / finalSummary.total) * 100),
+      percentage: finalSummary.total
+        ? Math.round((finalSummary.correct / finalSummary.total) * 100)
+        : 0,
     });
   };
 
@@ -221,7 +237,7 @@ export default function ImageQuizScreen({ game, onBack, onFinish }) {
       </div>
       <div className="progress-track"><span style={{ width: `${progress}%` }} /></div>
 
-      <div className={`game-layout ${current?.type === 'open_text' || current?.type === 'multiple_choice' ? 'single-column-quiz' : ''}`}>
+      <div className={`game-layout ${current?.type === 'open_text' || current?.type === 'multiple_choice' || isImageIdentificationQuestion ? 'single-column-quiz' : ''}`}>
         {current?.type !== 'open_text' && current?.type !== 'multiple_choice' && (
           <section className="viewer-column">
             {is3DIdentificationQuestion
@@ -297,15 +313,18 @@ export default function ImageQuizScreen({ game, onBack, onFinish }) {
               </>
             ) : (
               <div className="multi-answer-list">
-                {current.answers.map((item, index) => (
-                  <div key={item.label} className="multi-answer-item">
-                    <label htmlFor={`image-quiz-answer-${index + 1}`}>{item.label}</label>
+                {current.answers.map((item, index) => {
+                  const acceptedAnswers = item.acceptedAnswers?.length ? item.acceptedAnswers : [item.answer];
+                  const status = multiStatus[index + 1];
+                  return (
+                  <div key={item.position ?? item.label ?? index} className="multi-answer-item">
+                    <label htmlFor={`image-quiz-answer-${index + 1}`}>{item.label || `${index + 1}.`}</label>
                     <input
                       id={`image-quiz-answer-${index + 1}`}
                       ref={index === 0 ? inputRef : undefined}
                       type="text"
                       value={multiInputs[index + 1]}
-                      className={feedback && feedback !== 'revealed' ? (multiStatus[index + 1] === 'correct' ? 'field-correct' : 'field-incorrect') : ''}
+                      className={status === 'correct' ? 'field-correct' : status === 'incorrect' ? 'field-incorrect' : ''}
                       onChange={(event) => {
                         const nextValue = event.target.value;
                         setMultiInputs((previous) => ({ ...previous, [index + 1]: nextValue }));
@@ -317,8 +336,15 @@ export default function ImageQuizScreen({ game, onBack, onFinish }) {
                       aria-invalid={Boolean(answerError)}
                       aria-describedby={answerError ? 'image-answer-error' : undefined}
                     />
+                    {status && (
+                      <div className={`multi-answer-feedback ${status}`} role="status">
+                        <strong>{status === 'correct' ? 'Correto' : status === 'incorrect' ? 'Incorreto' : 'Resposta revelada'}</strong>
+                        <small>Respostas aceitas: {acceptedAnswers.filter(Boolean).join(', ') || item.label || `${index + 1}.`}</small>
+                      </div>
+                    )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -329,9 +355,9 @@ export default function ImageQuizScreen({ game, onBack, onFinish }) {
                 <span>{feedback === 'correct' ? '✓' : feedback === 'revealed' ? '↗' : '×'}</span>
                 <div>
                   <strong>{feedback === 'correct' ? 'Correto!' : feedback === 'revealed' ? 'Resposta revelada' : 'Resposta incorreta'}</strong>
-                  {feedback !== 'correct' && (
+                  {feedback !== 'correct' && !isMultiAnswerQuestion && (
                     <small>
-                      {isMultiAnswerQuestion ? `Respostas corretas: ${correctAnswer}` : `Resposta correta: ${correctAnswer}`}
+                      Resposta correta: {correctAnswer}
                     </small>
                   )}
                 </div>

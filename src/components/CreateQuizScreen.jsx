@@ -756,7 +756,7 @@ export default function CreateQuizScreen({ onBack, quizToEdit = null }) {
                     <div className="quiz-answer-editor">
                       {question.answers.map((answer, answerIndex) => (
                         <div className="quiz-answer-row" key={answer.id}>
-                          <span className="quiz-answer-number">{String(answerIndex + 1).padStart(2, '0')}</span>
+                          <span className="quiz-answer-number">{answerIndex + 1}.</span>
                           <label className="quiz-field quiz-field-wide">
                             <span>Respostas aceitas <small>(separadas por vírgula)</small></span>
                             <input
