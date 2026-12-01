@@ -78,6 +78,7 @@ export default function CreateQuizScreen({ onBack, quizToEdit = null }) {
   const [questions, setQuestions] = useState(() => questionFromQuiz(quizToEdit));
   const [searchTerm, setSearchTerm] = useState({});
   const [isDropdownOpen, setIsDropdownOpen] = useState({});
+  const [activeDropQuestionId, setActiveDropQuestionId] = useState(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -160,23 +161,56 @@ export default function CreateQuizScreen({ onBack, quizToEdit = null }) {
     ));
   };
 
-  const handleImageChange = (questionId, event) => {
-    const file = event.target.files?.[0];
-    if (!file) {
+  const handleImageFiles = (questionId, files) => {
+    const imageQuestions = [...files]
+      .filter((file) => file.type.startsWith('image/'))
+      .map((file) => {
+        const preview = URL.createObjectURL(file);
+        return {
+          file,
+          preview,
+          question: {
+            ...createQuestion('image_identification'),
+            imageFile: file,
+            imagePreview: preview,
+            imageAlt: file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '),
+          },
+        };
+      });
+
+    if (!imageQuestions.length) {
       return;
     }
 
-    const previewUrl = URL.createObjectURL(file);
-    setQuestions((current) => current.map((question) => (
-      question.id === questionId
-        ? {
-            ...question,
-            imageFile: file,
-            imagePreview: previewUrl,
-            imageAlt: question.imageAlt || file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '),
-          }
-        : question
-    )));
+    setQuestions((current) => {
+      const questionIndex = current.findIndex((question) => question.id === questionId);
+      if (questionIndex < 0) {
+        return current;
+      }
+
+      const currentQuestion = current[questionIndex];
+      const [firstImage, ...additionalImages] = imageQuestions;
+      const updatedQuestion = {
+        ...currentQuestion,
+        imageFile: firstImage.file,
+        imagePreview: firstImage.preview,
+        imageAlt: currentQuestion.imageAlt || firstImage.file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '),
+      };
+      const nextQuestions = [...current];
+      nextQuestions.splice(questionIndex, 1, updatedQuestion, ...additionalImages.map(({ question }) => question));
+      return nextQuestions;
+    });
+  };
+
+  const handleImageInputChange = (questionId, event) => {
+    handleImageFiles(questionId, event.target.files ?? []);
+    event.target.value = '';
+  };
+
+  const handleImageDrop = (questionId, event) => {
+    event.preventDefault();
+    setActiveDropQuestionId(null);
+    handleImageFiles(questionId, event.dataTransfer.files ?? []);
   };
 
   const createAnother = () => {
@@ -587,13 +621,30 @@ export default function CreateQuizScreen({ onBack, quizToEdit = null }) {
 
                 {question.type === 'image_identification' && (
                   <div className="question-media-grid">
-                    <label className="quiz-field quiz-field-wide image-upload-box">
+                    <label
+                      className={`quiz-field quiz-field-wide image-upload-box${activeDropQuestionId === question.id ? ' is-dragging' : ''}`}
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                        setActiveDropQuestionId(question.id);
+                      }}
+                      onDragLeave={(event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget)) {
+                          setActiveDropQuestionId(null);
+                        }
+                      }}
+                      onDrop={(event) => handleImageDrop(question.id, event)}
+                    >
                       <span>Imagem da pergunta</span>
-                      <input type="file" accept="image/*" onChange={(event) => handleImageChange(question.id, event)} />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={(event) => handleImageInputChange(question.id, event)}
+                      />
                       {question.imagePreview ? (
                         <img src={question.imagePreview} alt={question.imageAlt || 'Prévia da imagem'} className="question-preview" />
                       ) : (
-                        <span className="image-upload-placeholder">Selecione uma imagem da sua máquina</span>
+                        <span className="image-upload-placeholder">Selecione ou arraste uma ou mais imagens</span>
                       )}
                       {question.imagePath && !question.imageFile && <small>Selecione outra imagem para substituir a atual.</small>}
                     </label>
