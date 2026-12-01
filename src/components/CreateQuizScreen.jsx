@@ -15,8 +15,8 @@ const createQuestion = (type = 'image_identification') => ({
   imagePreview: '',
   imagePath: '',
   imageAlt: '',
-  options: Array(4).fill(''),
-  correctOptionIndex: 0,
+  options: Array(2).fill(''),
+  correctOptionIndexes: [],
   answers: [createAnswer()],
 });
 
@@ -34,9 +34,19 @@ function questionFromQuiz(quizToEdit) {
           acceptedAnswers: answer.accepted_answers ?? '',
         }));
 
-      const options = Array.isArray(savedQuestion.options) ? savedQuestion.options : Array(4).fill('');
-      const correctAnswer = (answers[0]?.acceptedAnswers ?? '').trim();
-      const correctOptionIndex = options.findIndex((option) => option.trim() === correctAnswer);
+      const options = (Array.isArray(savedQuestion.options) ? savedQuestion.options : [])
+        .map((option) => String(option ?? ''))
+        .filter((option) => option.trim());
+      while (options.length < 2) {
+        options.push('');
+      }
+      const correctAnswers = answers.flatMap((answer) => normalizeAcceptedAnswers(answer.acceptedAnswers));
+      const correctOptionIndexes = options.reduce((indexes, option, optionIndex) => {
+        if (option.trim() && correctAnswers.some((answer) => normalizeAnswer(answer) === normalizeAnswer(option))) {
+          indexes.push(optionIndex);
+        }
+        return indexes;
+      }, []);
 
       return {
         id: savedQuestion.id ?? crypto.randomUUID(),
@@ -47,8 +57,8 @@ function questionFromQuiz(quizToEdit) {
         imagePreview: savedQuestion.image_path ?? '',
         imagePath: savedQuestion.image_path ?? '',
         imageAlt: savedQuestion.image_alt ?? '',
-        options: options.length ? options.map((option) => option ?? '') : Array(4).fill(''),
-        correctOptionIndex: correctOptionIndex >= 0 ? correctOptionIndex : 0,
+        options,
+        correctOptionIndexes,
         answers: answers.length ? answers : [createAnswer()],
       };
     });
@@ -110,6 +120,46 @@ export default function CreateQuizScreen({ onBack, quizToEdit = null }) {
       const nextOptions = [...question.options];
       nextOptions[optionIndex] = value;
       return { ...question, options: nextOptions };
+    }));
+  };
+
+  const addQuestionOption = (questionId) => {
+    setQuestions((current) => current.map((question) => (
+      question.id === questionId
+        ? { ...question, options: [...question.options, ''] }
+        : question
+    )));
+  };
+
+  const removeQuestionOption = (questionId, optionIndex) => {
+    setQuestions((current) => current.map((question) => {
+      if (question.id !== questionId || question.options.length <= 2) {
+        return question;
+      }
+
+      return {
+        ...question,
+        options: question.options.filter((_, index) => index !== optionIndex),
+        correctOptionIndexes: question.correctOptionIndexes
+          .filter((index) => index !== optionIndex)
+          .map((index) => index > optionIndex ? index - 1 : index),
+      };
+    }));
+  };
+
+  const toggleCorrectOption = (questionId, optionIndex) => {
+    setQuestions((current) => current.map((question) => {
+      if (question.id !== questionId) {
+        return question;
+      }
+
+      const isSelected = question.correctOptionIndexes.includes(optionIndex);
+      return {
+        ...question,
+        correctOptionIndexes: isSelected
+          ? question.correctOptionIndexes.filter((index) => index !== optionIndex)
+          : [...question.correctOptionIndexes, optionIndex],
+      };
     }));
   };
 
@@ -316,13 +366,11 @@ export default function CreateQuizScreen({ onBack, quizToEdit = null }) {
           throw new Error(`Preencha pelo menos 2 alternativas para a pergunta ${questionIndex + 1}.`);
         }
 
-        if (question.correctOptionIndex < 0 || question.correctOptionIndex >= question.options.length) {
-          throw new Error(`Selecione a alternativa correta da pergunta ${questionIndex + 1}.`);
-        }
-
-        const correctOption = question.options[question.correctOptionIndex]?.trim();
-        if (!correctOption) {
-          throw new Error(`Selecione a alternativa correta da pergunta ${questionIndex + 1}.`);
+        const correctOptions = question.correctOptionIndexes
+          .map((optionIndex) => question.options[optionIndex]?.trim())
+          .filter(Boolean);
+        if (!correctOptions.length) {
+          throw new Error(`Marque pelo menos uma alternativa correta na pergunta ${questionIndex + 1}.`);
         }
 
         preparedQuestions.push({
@@ -331,8 +379,8 @@ export default function CreateQuizScreen({ onBack, quizToEdit = null }) {
           prompt: promptValue,
           imagePath: null,
           imageAlt: null,
-          options: question.options,
-          answerValues: [correctOption],
+          options: optionValues,
+          answerValues: correctOptions,
         });
       }
 
@@ -662,27 +710,45 @@ export default function CreateQuizScreen({ onBack, quizToEdit = null }) {
                 )}
 
                 {question.type === 'multiple_choice' && (
-                  <div className="multiple-choice-grid">
-                    {question.options.map((option, optionIndex) => (
-                      <div className="multiple-choice-option" key={`${question.id}-option-${optionIndex}`}>
-                        <label className="quiz-field quiz-field-wide">
-                          <span>Alternativa {optionIndex + 1}</span>
-                          <input
-                            value={option}
-                            onChange={(event) => updateQuestionOption(question.id, optionIndex, event.target.value)}
-                            placeholder={`Alternativa ${optionIndex + 1}`}
-                          />
-                        </label>
-                        <input
-                          type="radio"
-                          name={`correct-option-${question.id}`}
-                          checked={question.correctOptionIndex === optionIndex}
-                          onChange={() => updateQuestion(question.id, 'correctOptionIndex', optionIndex)}
-                          aria-label={`Marcar alternativa ${optionIndex + 1} como correta`}
-                        />
-                      </div>
-                    ))}
-                  </div>
+                  <>
+                    <div className="multiple-choice-grid">
+                      {question.options.map((option, optionIndex) => (
+                        <div className="multiple-choice-option" key={`${question.id}-option-${optionIndex}`}>
+                          <span className="quiz-answer-number">{String(optionIndex + 1).padStart(2, '0')}</span>
+                          <label className="quiz-field multiple-choice-option-field">
+                            <span>Alternativa {optionIndex + 1}</span>
+                            <input
+                              value={option}
+                              onChange={(event) => updateQuestionOption(question.id, optionIndex, event.target.value)}
+                              placeholder={`Alternativa ${optionIndex + 1}`}
+                            />
+                          </label>
+                          <label className="multiple-choice-correct">
+                            <input
+                              type="checkbox"
+                              checked={question.correctOptionIndexes.includes(optionIndex)}
+                              onChange={() => toggleCorrectOption(question.id, optionIndex)}
+                              aria-label={`Marcar alternativa ${optionIndex + 1} como correta`}
+                            />
+                            <span>Correta</span>
+                          </label>
+                          <button
+                            type="button"
+                            className="remove-answer-button"
+                            onClick={() => removeQuestionOption(question.id, optionIndex)}
+                            disabled={question.options.length <= 2}
+                            aria-label={`Remover alternativa ${optionIndex + 1}`}
+                            title={question.options.length <= 2 ? 'Mantenha pelo menos duas alternativas.' : 'Remover alternativa'}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <button type="button" className="add-answer-button" onClick={() => addQuestionOption(question.id)}>
+                      + Adicionar alternativa
+                    </button>
+                  </>
                 )}
 
                 {question.type !== 'multiple_choice' && question.type !== '3d_model_identification' && (

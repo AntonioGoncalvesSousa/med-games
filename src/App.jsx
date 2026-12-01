@@ -569,7 +569,8 @@ export default function App() {
       }
 
       if (type === 'multiple_choice') {
-        const canonicalOptions = options.length ? options : acceptedAnswers.map((answerGroup) => answerGroup[0]);
+        const correctAnswers = acceptedAnswers.flat();
+        const canonicalOptions = options.length ? options : correctAnswers;
         return {
           id: question.id,
           image: question.image_path,
@@ -577,9 +578,9 @@ export default function App() {
           question: question.prompt,
           prompt: question.prompt,
           type: 'multiple_choice',
-          options: canonicalOptions.slice(0, 4),
-          answer: acceptedAnswers[0]?.[0] ?? canonicalOptions[0] ?? '',
-          acceptedAnswers: acceptedAnswers[0] ?? [canonicalOptions[0] ?? ''],
+          options: canonicalOptions,
+          answer: correctAnswers[0] ?? canonicalOptions[0] ?? '',
+          acceptedAnswers: correctAnswers.length ? correctAnswers : [canonicalOptions[0] ?? ''],
           isCreatedQuiz: true,
         };
       }

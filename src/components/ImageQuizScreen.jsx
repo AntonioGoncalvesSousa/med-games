@@ -11,11 +11,15 @@ const buildEmptyMultiStatus = (answers = []) => Object.fromEntries(
   answers.map((_, index) => [index + 1, null])
 );
 
+const uniqueNormalizedAnswers = (answers = []) => [...new Set(
+  answers.map(normalizeAnswer).filter(Boolean)
+)];
+
 export default function ImageQuizScreen({ game, onBack, onFinish }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [input, setInput] = useState('');
   const inputRef = useRef(null);
-  const [selectedOption, setSelectedOption] = useState(null);
+  const [selectedOptions, setSelectedOptions] = useState([]);
   const [multiInputs, setMultiInputs] = useState(() => buildEmptyMultiState(game?.customQuiz?.[0]?.answers || []));
   const [multiStatus, setMultiStatus] = useState(() => buildEmptyMultiStatus(game?.customQuiz?.[0]?.answers || []));
   const [feedback, setFeedback] = useState(null);
@@ -25,6 +29,11 @@ export default function ImageQuizScreen({ game, onBack, onFinish }) {
   const current = game?.customQuiz?.[currentIndex];
   const isMultiAnswerQuestion = current?.type === 'multiple';
   const isMultipleChoiceQuestion = current?.type === 'multiple_choice';
+  const multipleChoiceAnswers = isMultipleChoiceQuestion
+    ? (current.acceptedAnswers?.length ? current.acceptedAnswers : [current.answer]).filter(Boolean)
+    : [];
+  const normalizedCorrectAnswers = uniqueNormalizedAnswers(multipleChoiceAnswers);
+  const hasMultipleCorrectAnswers = normalizedCorrectAnswers.length > 1;
   const isModelQuestion = current?.type === 'model';
   const is3DIdentificationQuestion = current?.type === '3d_model_identification';
   const identifiedBone = is3DIdentificationQuestion
@@ -53,6 +62,8 @@ export default function ImageQuizScreen({ game, onBack, onFinish }) {
           : 'Observe a imagem e confie no que você sabe.';
   const correctAnswer = is3DIdentificationQuestion
     ? identifiedStructure?.nome || current?.answer || current?.prompt
+    : isMultipleChoiceQuestion
+      ? multipleChoiceAnswers.join(' / ')
     : isMultiAnswerQuestion
       ? current.answers.map((item, index) => {
           const acceptedAnswers = item.acceptedAnswers?.length ? item.acceptedAnswers : [item.answer];
@@ -72,7 +83,7 @@ export default function ImageQuizScreen({ game, onBack, onFinish }) {
     setMultiInputs(buildEmptyMultiState(current.answers || []));
     setMultiStatus(buildEmptyMultiStatus(current.answers || []));
     setInput('');
-    setSelectedOption(null);
+    setSelectedOptions([]);
     setFeedback(null);
     setAnswerError('');
     if (current.type !== 'multiple_choice') inputRef.current?.focus();
@@ -112,17 +123,18 @@ export default function ImageQuizScreen({ game, onBack, onFinish }) {
     }
 
     if (isMultipleChoiceQuestion) {
-      const selectedValue = (selectedOption ?? '').trim();
-      if (!selectedValue) {
-        setAnswerError('Selecione uma alternativa antes de continuar.');
+      const selectedValues = selectedOptions
+        .map((optionIndex) => current.options?.[optionIndex])
+        .filter(Boolean);
+      if (!selectedValues.length) {
+        setAnswerError('Selecione pelo menos uma alternativa antes de continuar.');
         return;
       }
 
       setAnswerError('');
-      const acceptedAnswers = current.acceptedAnswers || [current.answer];
-      const isCorrect = acceptedAnswers.some(
-        (answer) => normalizeAnswer(selectedValue) === normalizeAnswer(answer)
-      );
+      const normalizedSelectedAnswers = uniqueNormalizedAnswers(selectedValues);
+      const isCorrect = normalizedSelectedAnswers.length === normalizedCorrectAnswers.length
+        && normalizedCorrectAnswers.every((answer) => normalizedSelectedAnswers.includes(answer));
       setFeedback(isCorrect ? 'correct' : 'incorrect');
       setResultSummary((previous) => ({
         ...previous,
@@ -229,20 +241,33 @@ export default function ImageQuizScreen({ game, onBack, onFinish }) {
 
         <section className="answer-column">
           <p className="eyebrow">Identificação anatômica</p>
-          <h1>{isMultipleChoiceQuestion ? 'Qual alternativa é a correta?' : <>Qual é esta <em>estrutura?</em></>}</h1>
+          <h1>{isMultipleChoiceQuestion
+            ? hasMultipleCorrectAnswers ? 'Quais alternativas são corretas?' : 'Qual alternativa é a correta?'
+            : <>Qual é esta <em>estrutura?</em></>}</h1>
           <p className="answer-prompt">{answerPrompt}</p>
 
           <form onSubmit={submitAnswer} className="answer-form">
             {isMultipleChoiceQuestion ? (
-              <div className="multiple-choice-answer-list">
+              <div
+                className="multiple-choice-answer-list"
+                role="group"
+                aria-label={hasMultipleCorrectAnswers ? 'Selecione todas as alternativas corretas' : 'Selecione uma alternativa'}
+              >
+                {hasMultipleCorrectAnswers && <p className="multiple-choice-selection-hint">Selecione todas as alternativas corretas.</p>}
                 {current.options?.map((option, index) => (
                   <button
                     key={`${current.id}-option-${index}`}
                     type="button"
-                    className={`multiple-choice-answer ${selectedOption === option ? 'selected' : ''} ${feedback ? (normalizeAnswer(option) === normalizeAnswer(current.answer) ? 'correct' : selectedOption === option && feedback !== 'revealed' ? 'incorrect' : '') : ''}`}
+                    className={`multiple-choice-answer ${selectedOptions.includes(index) ? 'selected' : ''} ${feedback ? (normalizedCorrectAnswers.includes(normalizeAnswer(option)) ? 'correct' : selectedOptions.includes(index) && feedback !== 'revealed' ? 'incorrect' : '') : ''}`}
+                    aria-pressed={selectedOptions.includes(index)}
                     onClick={() => {
                       if (feedback) return;
-                      setSelectedOption(option);
+                      setSelectedOptions((previous) => {
+                        if (!hasMultipleCorrectAnswers) return [index];
+                        return previous.includes(index)
+                          ? previous.filter((selectedIndex) => selectedIndex !== index)
+                          : [...previous, index];
+                      });
                       setAnswerError('');
                     }}
                     disabled={Boolean(feedback)}
